@@ -27,28 +27,29 @@ static void ccze_exim_setup (void);
 static void ccze_exim_shutdown (void);
 static int ccze_exim_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_exim, *reg_exim_actiontype, *reg_exim_uniqn;
-static pcre_extra *hints_exim;
+static pcre2_code *reg_exim, *reg_exim_actiontype, *reg_exim_uniqn;
 
 static char *
-ccze_exim_process (const char *str, int *offsets, int match)
+ccze_exim_process (pcre2_match_data *offsets)
 {
-  char *date, *msg=NULL, *action=NULL, *uniqn=NULL, *msgfull;
-  int match2, offsets2[99];
+  char *date, *msg=NULL, *action=NULL, *uniqn=NULL, *ret=NULL, *msgfull;
+  pcre2_match_data *offsets2;
+  size_t l;
   ccze_color_t color = CCZE_COLOR_UNKNOWN;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&msgfull);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&msgfull, &l);
 
-  if ((match2 = pcre_exec (reg_exim_actiontype, NULL, msgfull,
-			   strlen (msgfull), 0, 0, offsets2, 99)) >= 0)
+  offsets2 = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_exim_actiontype, msgfull, strlen (msgfull),
+                   0, 0, offsets2, NULL) >= 0)
     {
-      pcre_get_substring (msgfull, offsets2, match2, 1,
-			  (const char **)&uniqn);
-      pcre_get_substring (msgfull, offsets2, match2, 2,
-			  (const char **)&action);
-      pcre_get_substring (msgfull, offsets2, match2, 3,
-			  (const char **)&msg);
+      pcre2_substring_get_bynumber (offsets2, 1,
+			            (unsigned char **)&uniqn, &l);
+      pcre2_substring_get_bynumber (offsets2, 2,
+			            (unsigned char **)&action, &l);
+      pcre2_substring_get_bynumber (offsets2, 3,
+			            (unsigned char **)&msg, &l);
       if (action[0] == '<')
 	color = CCZE_COLOR_INCOMING;
       else if (action[1] == '>')
@@ -56,16 +57,16 @@ ccze_exim_process (const char *str, int *offsets, int match)
       else if (action[0] == '=' || action[0] == '*')
 	color = CCZE_COLOR_ERROR;
     }
-  else if ((match2 = pcre_exec (reg_exim_uniqn, NULL, msgfull,
-				strlen (msgfull), 0, 0, offsets2, 99)) >= 0)
+  else if (pcre2_match (reg_exim_uniqn, msgfull, strlen (msgfull),
+                        0, 0, offsets2, NULL) >= 0)
     {
-      pcre_get_substring (msgfull, offsets2, match2, 1,
-			  (const char **)&uniqn);
-      pcre_get_substring (msgfull, offsets2, match2, 2,
-			  (const char **)&msg);
+      pcre2_substring_get_bynumber (offsets2, 1,
+			            (unsigned char **)&uniqn, &l);
+      pcre2_substring_get_bynumber (offsets2, 2,
+			            (unsigned char **)&msg, &l);
     }
   else
-    msg = strdup (msgfull);
+    ret = strdup (msgfull);
   
   ccze_print_date (date);
   ccze_space ();
@@ -82,47 +83,58 @@ ccze_exim_process (const char *str, int *offsets, int match)
       ccze_space();
     }
 
-  return msg;
+  if (!ret)
+    ret = strdup (msg);
+
+  pcre2_substring_free (date);
+  pcre2_substring_free (msgfull);
+  pcre2_substring_free (uniqn);
+  pcre2_substring_free (action);
+  pcre2_substring_free (msg);
+  pcre2_match_data_free (offsets2);
+
+  return ret;
 }
 
 static void
 ccze_exim_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_exim = pcre_compile
-    ("^(\\d{4}-\\d{2}-\\d{2}\\s\\d{2}:\\d{2}:\\d{2})\\s(.*)$", 0,
-     &error, &errptr, NULL);
-  hints_exim = pcre_study (reg_exim, 0, &error);
+  reg_exim = pcre2_compile
+    ("^(\\d{4}-\\d{2}-\\d{2}\\s\\d{2}:\\d{2}:\\d{2})\\s(.*)$",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 
-  reg_exim_actiontype = pcre_compile
-    ("^(\\S{16})\\s([<=\\*][=>\\*])\\s(\\S+.*)$", 0, &error,
-     &errptr, NULL);
-  reg_exim_uniqn = pcre_compile ("^(\\S{16})\\s(.*)$", 0, &error,
-				 &errptr, NULL);
+  reg_exim_actiontype = pcre2_compile
+    ("^(\\S{16})\\s([<=\\*][=>\\*])\\s(\\S+.*)$", PCRE2_ZERO_TERMINATED,
+     0, &error, &errptr, NULL);
+  reg_exim_uniqn = pcre2_compile ("^(\\S{16})\\s(.*)$", PCRE2_ZERO_TERMINATED,
+                                  0, &error, &errptr, NULL);
 }
 
 static void
 ccze_exim_shutdown (void)
 {
-  free (reg_exim);
-  free (hints_exim);
-  free (reg_exim_actiontype);
-  free (reg_exim_uniqn);
+  pcre2_code_free (reg_exim);
+  pcre2_code_free (reg_exim_actiontype);
+  pcre2_code_free (reg_exim_uniqn);
 }
 
 static int
 ccze_exim_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_exim, hints_exim, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_exim, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_exim_process (str, offsets, match);
+      *rest = ccze_exim_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

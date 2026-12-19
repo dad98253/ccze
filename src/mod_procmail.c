@@ -27,44 +27,49 @@ static void ccze_procmail_setup (void);
 static void ccze_procmail_shutdown (void);
 static int ccze_procmail_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_procmail;
-static pcre_extra *hints_procmail;
+static pcre2_code *reg_procmail;
 
 static char *
-ccze_procmail_process (const char *str, int *offsets, int match)
+ccze_procmail_process (const char *str, pcre2_match_data *offsets)
 {
   char *header = NULL, *value = NULL, *space1 = NULL;
   char *space2 = NULL, *extra = NULL;
   int handled = 0;
+  size_t l;
   ccze_color_t col = CCZE_COLOR_UNKNOWN;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&space1);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&header);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&value);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&space2);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&extra);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&space1, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&header, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&value, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&space2, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&extra, &l);
   
-  if (!strcasecmp ("from", header) || !strcasecmp (">from", header))
+  if (header)
     {
-      col = CCZE_COLOR_EMAIL;
-      handled = 1;
-    }
-  if (!strcasecmp ("subject:", header))
-    {
-      col = CCZE_COLOR_SUBJECT;
-      handled = 1;
-    }
-  if (!strcasecmp ("folder:", header))
-    {
-      col = CCZE_COLOR_DIR;
-      handled = 1;
+      if (!strcasecmp ("from", header) || !strcasecmp (">from", header))
+        {
+          col = CCZE_COLOR_EMAIL;
+          handled = 1;
+        }
+      if (!strcasecmp ("subject:", header))
+        {
+          col = CCZE_COLOR_SUBJECT;
+          handled = 1;
+        }
+      if (!strcasecmp ("folder:", header))
+        {
+          col = CCZE_COLOR_DIR;
+          handled = 1;
+        }
     }
 
   if (!handled)
     {
-      free (header);
-      free (value);
-      free (extra);
+      pcre2_substring_free (header);
+      pcre2_substring_free (value);
+      pcre2_substring_free (extra);
+      pcre2_substring_free (space1);
+      pcre2_substring_free (space2);
       return strdup (str);
     }
 
@@ -85,9 +90,11 @@ ccze_procmail_process (const char *str, int *offsets, int match)
   ccze_addstr (col, extra);
   ccze_newline();
     
-  free (extra);
-  free (header);
-  free (value);
+  pcre2_substring_free (extra);
+  pcre2_substring_free (header);
+  pcre2_substring_free (value);
+  pcre2_substring_free (space1);
+  pcre2_substring_free (space2);
 
   return NULL;
 }
@@ -95,33 +102,34 @@ ccze_procmail_process (const char *str, int *offsets, int match)
 static void
 ccze_procmail_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_procmail = pcre_compile
-    ("^(\\s*)(>?From|Subject:|Folder:)?\\s(\\S+)(\\s+)?(.*)", 0,
-     &error, &errptr, NULL);
-  hints_procmail = pcre_study (reg_procmail, 0, &error);
+  reg_procmail = pcre2_compile
+    ("^(\\s*)(>?From|Subject:|Folder:)?\\s(\\S+)(\\s+)?(.*)",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_procmail_shutdown (void)
 {
-  free (reg_procmail);
-  free (hints_procmail);
+  pcre2_code_free (reg_procmail);
 }
 
 static int
 ccze_procmail_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_procmail, hints_procmail, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_procmail, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_procmail_process (str, offsets, match);
+      *rest = ccze_procmail_process (str, offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

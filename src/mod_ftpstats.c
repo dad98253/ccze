@@ -29,22 +29,22 @@ static void ccze_ftpstats_setup (void);
 static void ccze_ftpstats_shutdown (void);
 static int ccze_ftpstats_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_ftpstats;
-static pcre_extra *hints_ftpstats;
+static pcre2_code *reg_ftpstats;
 
 static char *
-ccze_ftpstats_process (const char *str, int *offsets, int match)
+ccze_ftpstats_process (pcre2_match_data *offsets)
 {
   char *date, *sessionid, *user, *host, *type, *size, *duration, *file;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&sessionid);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&user);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&host);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&type);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&size);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&duration);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&file);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&sessionid, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&user, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&host, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&type, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&size, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&duration, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&file, &l);
 
   ccze_print_date (date);
   ccze_space ();
@@ -63,14 +63,14 @@ ccze_ftpstats_process (const char *str, int *offsets, int match)
   ccze_addstr (CCZE_COLOR_DIR, file);
   ccze_newline ();
 
-  free (file);
-  free (duration);
-  free (size);
-  free (type);
-  free (host);
-  free (user);
-  free (sessionid);
-  free (date);
+  pcre2_substring_free (file);
+  pcre2_substring_free (duration);
+  pcre2_substring_free (size);
+  pcre2_substring_free (type);
+  pcre2_substring_free (host);
+  pcre2_substring_free (user);
+  pcre2_substring_free (sessionid);
+  pcre2_substring_free (date);
   
   return NULL;
 }
@@ -78,34 +78,35 @@ ccze_ftpstats_process (const char *str, int *offsets, int match)
 static void
 ccze_ftpstats_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_ftpstats = pcre_compile
+  reg_ftpstats = pcre2_compile
     ("^(\\d{9,10})\\s([\\da-f]+\\.[\\da-f]+)\\s([^\\s]+)\\s([^\\s]+)"
      "\\s(U|D)\\s(\\d+)\\s(\\d+)\\s(.*)$",
-     0, &error, &errptr, NULL);
-  hints_ftpstats = pcre_study (reg_ftpstats, 0, &error);
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_ftpstats_shutdown (void)
 {
-  free (reg_ftpstats);
-  free (hints_ftpstats);
+  pcre2_code_free (reg_ftpstats);
 }
 
 static int
 ccze_ftpstats_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_ftpstats, hints_ftpstats, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_ftpstats, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_ftpstats_process (str, offsets, match);
+      *rest = ccze_ftpstats_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

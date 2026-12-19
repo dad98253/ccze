@@ -25,7 +25,8 @@
 #ifdef HAVE_SYSTEM_H
 # include "system.h"
 #endif
-#include <pcre.h>
+#define PCRE2_CODE_UNIT_WIDTH 8
+#include <pcre2.h>
 #include <ncurses.h>
 #include <stddef.h>
 

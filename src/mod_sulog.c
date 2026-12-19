@@ -26,19 +26,19 @@ static void ccze_sulog_setup (void);
 static void ccze_sulog_shutdown (void);
 static int ccze_sulog_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_sulog;
-static pcre_extra *hints_sulog;
+static pcre2_code *reg_sulog;
 
 static char *
-ccze_sulog_process (const char *str, int *offsets, int match)
+ccze_sulog_process (pcre2_match_data *offsets)
 {
   char *date, *islogin, *tty, *fromuser, *touser;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&islogin);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&tty);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&fromuser);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&touser);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&islogin, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&tty, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&fromuser, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&touser, &l);
 
   ccze_addstr (CCZE_COLOR_DEFAULT, "SU ");
   ccze_addstr (CCZE_COLOR_DATE, date);
@@ -61,11 +61,11 @@ ccze_sulog_process (const char *str, int *offsets, int match)
   
   ccze_newline ();
 
-  free (date);
-  free (islogin);
-  free (tty);
-  free (fromuser);
-  free (touser);
+  pcre2_substring_free (date);
+  pcre2_substring_free (islogin);
+  pcre2_substring_free (tty);
+  pcre2_substring_free (fromuser);
+  pcre2_substring_free (touser);
 
   return NULL;
 }
@@ -73,33 +73,34 @@ ccze_sulog_process (const char *str, int *offsets, int match)
 static void
 ccze_sulog_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_sulog = pcre_compile ("^SU (\\d{2}\\/\\d{2} \\d{2}:\\d{2}) ([\\+\\-]) "
-			    "(\\S+) ([^\\-]+)-(.*)$", 0, &error, &errptr,
-			    NULL);
-  hints_sulog = pcre_study (reg_sulog, 0, &error);
+  reg_sulog = pcre2_compile ("^SU (\\d{2}\\/\\d{2} \\d{2}:\\d{2}) ([\\+\\-]) "
+                             "(\\S+) ([^\\-]+)-(.*)$", PCRE2_ZERO_TERMINATED,
+                             0, &error, &errptr, NULL);
 }
 
 static void
 ccze_sulog_shutdown (void)
 {
-  free (reg_sulog);
-  free (hints_sulog);
+  pcre2_code_free (reg_sulog);
 }
 
 static int
 ccze_sulog_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_sulog, hints_sulog, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_sulog, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_sulog_process (str, offsets, match);
+      *rest = ccze_sulog_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

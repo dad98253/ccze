@@ -481,9 +481,11 @@ ccze_color_load (const char *fn)
   size_t len;
   static struct stat stb;
 
-  stat (fn, &stb);
-  if (!S_ISREG (stb.st_mode))
-    return;
+  if ((stat (fn, &stb)) == 0)
+    {
+      if (!S_ISREG (stb.st_mode))
+        return;
+    }
   
   fp = fopen (fn, "r");
   if (!fp)

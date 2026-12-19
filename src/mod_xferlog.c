@@ -26,30 +26,30 @@ static void ccze_xferlog_setup (void);
 static void ccze_xferlog_shutdown (void);
 static int ccze_xferlog_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_xferlog;
-static pcre_extra *hints_xferlog;
+static pcre2_code *reg_xferlog;
 
 static char *
-ccze_xferlog_log_process (const char *str, int *offsets, int match)
+ccze_xferlog_log_process (pcre2_match_data *offsets)
 {
   char *curtime, *transtime, *host, *fsize, *fname, *transtype;
   char *actionflag, *direction, *amode, *user, *service, *amethod;
   char *auid, *status;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&curtime);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&transtime);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&host);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&fsize);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&fname);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&transtype);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&actionflag);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&direction);
-  pcre_get_substring (str, offsets, match, 9, (const char **)&amode);
-  pcre_get_substring (str, offsets, match, 10, (const char **)&user);
-  pcre_get_substring (str, offsets, match, 11, (const char **)&service);
-  pcre_get_substring (str, offsets, match, 12, (const char **)&amethod);
-  pcre_get_substring (str, offsets, match, 13, (const char **)&auid);
-  pcre_get_substring (str, offsets, match, 14, (const char **)&status);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&curtime, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&transtime, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&host, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&fsize, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&fname, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&transtype, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&actionflag, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&direction, &l);
+  pcre2_substring_get_bynumber (offsets, 9, (unsigned char **)&amode, &l);
+  pcre2_substring_get_bynumber (offsets, 10, (unsigned char **)&user, &l);
+  pcre2_substring_get_bynumber (offsets, 11, (unsigned char **)&service, &l);
+  pcre2_substring_get_bynumber (offsets, 12, (unsigned char **)&amethod, &l);
+  pcre2_substring_get_bynumber (offsets, 13, (unsigned char **)&auid, &l);
+  pcre2_substring_get_bynumber (offsets, 14, (unsigned char **)&status, &l);
   
   ccze_addstr (CCZE_COLOR_DATE, curtime);
   ccze_space ();
@@ -81,20 +81,20 @@ ccze_xferlog_log_process (const char *str, int *offsets, int match)
 
   ccze_newline ();
 
-  free (curtime);
-  free (transtime);
-  free (host);
-  free (fsize);
-  free (fname);
-  free (transtype);
-  free (actionflag);
-  free (direction);
-  free (amode);
-  free (user);
-  free (service);
-  free (amethod);
-  free (auid);
-  free (status);
+  pcre2_substring_free (curtime);
+  pcre2_substring_free (transtime);
+  pcre2_substring_free (host);
+  pcre2_substring_free (fsize);
+  pcre2_substring_free (fname);
+  pcre2_substring_free (transtype);
+  pcre2_substring_free (actionflag);
+  pcre2_substring_free (direction);
+  pcre2_substring_free (amode);
+  pcre2_substring_free (user);
+  pcre2_substring_free (service);
+  pcre2_substring_free (amethod);
+  pcre2_substring_free (auid);
+  pcre2_substring_free (status);
 
   return NULL;
 }
@@ -102,36 +102,37 @@ ccze_xferlog_log_process (const char *str, int *offsets, int match)
 static void
 ccze_xferlog_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
   /* FIXME: Does not handle spaces in filenames! */
-  reg_xferlog = pcre_compile
+  reg_xferlog = pcre2_compile
     ("^(... ... +\\d{1,2} +\\d{1,2}:\\d{1,2}:\\d{1,2} \\d+) (\\d+) ([^ ]+) "
      "(\\d+) (\\S+) (a|b) (C|U|T|_) (o|i) (a|g|r) ([^ ]+) ([^ ]+) " 
-     "(0|1) ([^ ]+) (c|i)", 0, &error,
+     "(0|1) ([^ ]+) (c|i)", PCRE2_ZERO_TERMINATED, 0, &error,
      &errptr, NULL);
-  hints_xferlog = pcre_study (reg_xferlog, 0, &error);
 }
 
 static void
 ccze_xferlog_shutdown (void)
 {
-  free (reg_xferlog);
-  free (hints_xferlog);
+  pcre2_code_free (reg_xferlog);
 }
 
 static int
 ccze_xferlog_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_xferlog, hints_xferlog, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_xferlog, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_xferlog_log_process (str, offsets, match);
+      *rest = ccze_xferlog_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

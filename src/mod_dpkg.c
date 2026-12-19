@@ -28,17 +28,19 @@ static void ccze_dpkg_setup (void);
 static void ccze_dpkg_shutdown (void);
 static int ccze_dpkg_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_dpkg_status, *reg_dpkg_action, *reg_dpkg_conffile;
+static pcre2_code *reg_dpkg_status, *reg_dpkg_action, *reg_dpkg_conffile;
 
 static char *
-ccze_dpkg_status_process(const char *str, int *offsets, int match)
+ccze_dpkg_status_process(pcre2_match_data *offsets)
 {
   char *date, *state, *pkg, *installed_version;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&state);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&pkg);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&installed_version);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&state, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&pkg, &l);
+  pcre2_substring_get_bynumber (offsets, 4,
+                                (unsigned char **)&installed_version, &l);
 
   ccze_print_date(date);
   ccze_space();
@@ -51,24 +53,27 @@ ccze_dpkg_status_process(const char *str, int *offsets, int match)
   ccze_addstr(CCZE_COLOR_DEFAULT, installed_version);
   ccze_newline();
 
-  free(date);
-  free(state);
-  free(pkg);
-  free(installed_version);
+  pcre2_substring_free(date);
+  pcre2_substring_free(state);
+  pcre2_substring_free(pkg);
+  pcre2_substring_free(installed_version);
 
   return NULL;
 }
 
 static char *
-ccze_dpkg_action_process(const char *str, int *offsets, int match)
+ccze_dpkg_action_process(pcre2_match_data *offsets)
 {
   char *date, *action, *pkg, *installed_version, *available_version;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&action);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&pkg);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&installed_version);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&available_version);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&action, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&pkg, &l);
+  pcre2_substring_get_bynumber (offsets, 4,
+                                (unsigned char **)&installed_version, &l);
+  pcre2_substring_get_bynumber (offsets, 5,
+                                (unsigned char **)&available_version, &l);
 
   ccze_print_date(date);
   ccze_space();
@@ -81,24 +86,25 @@ ccze_dpkg_action_process(const char *str, int *offsets, int match)
   ccze_addstr(CCZE_COLOR_DEFAULT, available_version);
   ccze_newline();
 
-  free(date);
-  free(action);
-  free(pkg);
-  free(installed_version);
-  free(available_version);
+  pcre2_substring_free(date);
+  pcre2_substring_free(action);
+  pcre2_substring_free(pkg);
+  pcre2_substring_free(installed_version);
+  pcre2_substring_free(available_version);
 
   return NULL;
 }
 
 static char *
-ccze_dpkg_conffile_process(const char *str, int *offsets, int match)
+ccze_dpkg_conffile_process(pcre2_match_data *offsets)
 {
   char *date, *filename, *decision;
+  size_t l;
   /* YYYY-MM-DD HH:MM:SS conffile <filename> <decision> */
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&filename);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&decision);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&filename, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&decision, &l);
 
   ccze_print_date(date);
   ccze_space();
@@ -109,9 +115,9 @@ ccze_dpkg_conffile_process(const char *str, int *offsets, int match)
   ccze_addstr(CCZE_COLOR_KEYWORD, decision);
   ccze_newline();
 
-  free(date);
-  free(filename);
-  free(decision);
+  pcre2_substring_free(date);
+  pcre2_substring_free(filename);
+  pcre2_substring_free(decision);
 
   return NULL;
 }
@@ -120,58 +126,61 @@ ccze_dpkg_conffile_process(const char *str, int *offsets, int match)
 static void
 ccze_dpkg_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
   /* YYYY-MM-DD HH:MM:SS status <state> <pkg> <installed-version> */
-  reg_dpkg_status = pcre_compile(
+  reg_dpkg_status = pcre2_compile(
       "^([-\\d]{10}\\s[:\\d]{8})\\sstatus\\s(\\S+)\\s(\\S+)\\s(\\S+)$",
-      0, &error, &errptr, NULL);
+      PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 
   /* YYYY-MM-DD HH:MM:SS <action> <pkg> <installed-version> <available-version> */
-  reg_dpkg_action = pcre_compile(
+  reg_dpkg_action = pcre2_compile(
       "^([-\\d]{10}\\s[:\\d]{8})\\s(install|upgrade|remove|purge|configure)\\s(\\S+)\\s(\\S+)\\s(\\S+)$",
-      0, &error, &errptr, NULL);
+      PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 
   /* YYYY-MM-DD HH:MM:SS conffile <filename> <decision> */
-  reg_dpkg_conffile = pcre_compile(
+  reg_dpkg_conffile = pcre2_compile(
       "^([-\\d]{10}\\s[:\\d]{8})\\sconffile\\s(\\S+)\\s(install|keep)$",
-      0, &error, &errptr, NULL);
+      PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_dpkg_shutdown (void)
 {
-  free (reg_dpkg_status);
-  free (reg_dpkg_action);
-  free (reg_dpkg_conffile);
+  pcre2_code_free (reg_dpkg_status);
+  pcre2_code_free (reg_dpkg_action);
+  pcre2_code_free (reg_dpkg_conffile);
 }
 
 static int
 ccze_dpkg_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_dpkg_status, NULL, str, length,
-                  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_dpkg_status, str, length, 0, 0, offsets, NULL) >= 0)
   {
-      *rest = ccze_dpkg_status_process (str, offsets, match);
+      *rest = ccze_dpkg_status_process (offsets);
+      pcre2_match_data_free (offsets);      
       return 1;
   }
 
-  if ((match = pcre_exec (reg_dpkg_action, NULL, str, length,
-                  0, 0, offsets, 99)) >= 0)
+  if (pcre2_match (reg_dpkg_action, str, length, 0, 0, offsets, NULL) >= 0)
   {
-      *rest = ccze_dpkg_action_process (str, offsets, match);
+      *rest = ccze_dpkg_action_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
   }
 
-  if ((match = pcre_exec (reg_dpkg_conffile, NULL, str, length,
-                  0, 0, offsets, 99)) >= 0)
+  if (pcre2_match (reg_dpkg_conffile, str, length, 0, 0, offsets, NULL) >= 0)
   {
-      *rest = ccze_dpkg_conffile_process (str, offsets, match);
+      *rest = ccze_dpkg_conffile_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
   }
+
+  pcre2_match_data_free (offsets);
 
   return 0;
 }

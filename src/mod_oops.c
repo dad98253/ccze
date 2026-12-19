@@ -29,21 +29,21 @@ static void ccze_oops_setup (void);
 static void ccze_oops_shutdown (void);
 static int ccze_oops_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_oops;
-static pcre_extra *hints_oops;
+static pcre2_code *reg_oops;
 
 static char *
-ccze_oops_process (const char *str, int *offsets, int match)
+ccze_oops_process (pcre2_match_data *offsets)
 {
   char *date, *sp1, *id, *field, *sp2, *value, *etc;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&sp1);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&id);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&field);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&sp2);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&value);
-  pcre_get_substring (str, offsets, match, 9, (const char **)&etc);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&sp1, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&id, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&field, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&sp2, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&value, &l);
+  pcre2_substring_get_bynumber (offsets, 9, (unsigned char **)&etc, &l);
   
   ccze_addstr (CCZE_COLOR_DATE, date);
   ccze_addstr (CCZE_COLOR_DEFAULT, sp1);
@@ -65,13 +65,13 @@ ccze_oops_process (const char *str, int *offsets, int match)
 
   ccze_newline ();
   
-  free (date);
-  free (sp1);
-  free (id);
-  free (field);
-  free (sp2);
-  free (value);
-  free (etc);
+  pcre2_substring_free (date);
+  pcre2_substring_free (sp1);
+  pcre2_substring_free (id);
+  pcre2_substring_free (field);
+  pcre2_substring_free (sp2);
+  pcre2_substring_free (value);
+  pcre2_substring_free (etc);
   
   return NULL;
 }
@@ -79,36 +79,37 @@ ccze_oops_process (const char *str, int *offsets, int match)
 static void
 ccze_oops_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_oops = pcre_compile
+  reg_oops = pcre2_compile
     ("^((Mon|Tue|Wed|Thu|Fri|Sat|Sun) "
      "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
      "\\d+ \\d+:\\d+:\\d+ \\d+)(\\s+)\\[([\\dxa-fA-F]+)\\]"
      "statistics\\(\\): ([\\S]+)(\\s*): (\\d+)(.*)",
-     0, &error, &errptr, NULL);
-  hints_oops = pcre_study (reg_oops, 0, &error);
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_oops_shutdown (void)
 {
-  free (reg_oops);
-  free (hints_oops);
+  pcre2_code_free (reg_oops);
 }
 
 static int
 ccze_oops_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_oops, hints_oops, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_oops, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_oops_process (str, offsets, match);
+      *rest = ccze_oops_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

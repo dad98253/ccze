@@ -29,9 +29,9 @@
 #include "ccze-private.h"
 #include "ccze-compat.h"
 
-static pcre *reg_pre, *reg_post, *reg_host, *reg_mac, *reg_email;
-static pcre *reg_uri, *reg_size, *reg_ver, *reg_time, *reg_addr;
-static pcre *reg_num, *reg_sig, *reg_email2, *reg_hostip, *reg_msgid;
+static pcre2_code *reg_pre, *reg_post, *reg_host, *reg_mac, *reg_email;
+static pcre2_code *reg_uri, *reg_size, *reg_ver, *reg_time, *reg_addr;
+static pcre2_code *reg_num, *reg_sig, *reg_email2, *reg_hostip, *reg_msgid;
 
 static char *words_bad[] = {
   "warn", "restart", "exit", "stop", "end", "shutting", "down", "close",
@@ -71,34 +71,35 @@ _stolower (const char *str)
 void
 ccze_wordcolor_process_one (char *word, int slookup)
 {
-  size_t wlen;
-  int offsets[99];
+  size_t wlen, l;
   ccze_color_t col;
-  int match, printed = 0;
-  char *pre = NULL, *post = NULL, *tmp, *lword;
+  int printed = 0;
+  char *pre = NULL, *post = NULL, *tmp = NULL, *lword;
+  pcre2_match_data *offsets;
 
   col = CCZE_COLOR_DEFAULT;
 
+  offsets = pcre2_match_data_create (99, NULL);
+
   /** prefix **/
-  if ((match = pcre_exec (reg_pre, NULL, word, strlen (word), 0, 0,
-			  offsets, 99)) >= 0)
+  if (pcre2_match (reg_pre, word, strlen (word), 0, 0, offsets, NULL) >= 0)
     {
-      pcre_get_substring (word, offsets, match, 1, (const char **)&pre);
-      pcre_get_substring (word, offsets, match, 2, (const char **)&tmp);
+      pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&pre, &l);
+      pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&tmp, &l);
       free (word);
-      word = tmp;
+      word = strdup (tmp);
     }
   else
     pre = NULL;
 
   /** postfix **/
-  if ((match = pcre_exec (reg_post, NULL, word, strlen (word), 0, 0,
-			  offsets, 99)) >= 0)
+  if (pcre2_match (reg_post, word, strlen (word), 0, 0, offsets, NULL) >= 0)
     {
-      pcre_get_substring (word, offsets, match, 1, (const char **)&tmp);
-      pcre_get_substring (word, offsets, match, 2, (const char **)&post);
+      pcre2_substring_free (tmp);
+      pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&tmp, &l);
+      pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&post, &l);
       free (word);
-      word = tmp;
+      word = strdup (tmp);
     }
   else
     post = NULL;
@@ -107,45 +108,45 @@ ccze_wordcolor_process_one (char *word, int slookup)
   lword = _stolower (word);
       
   /** Host **/
-  if (pcre_exec (reg_host, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  if (pcre2_match (reg_host, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_HOST;
   /** MAC address **/
-  else if (pcre_exec (reg_mac, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_mac, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_MAC;
   /** Directory **/
   else if (lword[0] == '/')
     col = CCZE_COLOR_DIR;
   /** E-mail **/
-  else if (pcre_exec (reg_email, NULL, lword, wlen, 0, 0, offsets, 99)
-	   >= 0 && pcre_exec (reg_email2, NULL, lword, wlen, 0, 0,
-			      offsets,99) >= 0)
+  else if (pcre2_match (reg_email, lword, wlen, 0, 0, offsets, NULL)
+	   >= 0 && pcre2_match (reg_email2, lword, wlen, 0, 0,
+			        offsets, NULL) >= 0)
     col = CCZE_COLOR_EMAIL;
   /** Message-ID **/
-  else if (pcre_exec (reg_msgid, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_msgid, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_EMAIL;
   /** URI **/
-  else if (pcre_exec (reg_uri, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_uri, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_URI;
   /** Size **/
-  else if (pcre_exec (reg_size, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_size, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_SIZE;
   /** Version **/
-  else if (pcre_exec (reg_ver, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_ver, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_VERSION;
   /** Time **/
-  else if (pcre_exec (reg_time, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_time, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_DATE;
   /** Address **/
-  else if (pcre_exec (reg_addr, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_addr, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_ADDRESS;
   /** Number **/
-  else if (pcre_exec (reg_num, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_num, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_NUMBERS;
   /** Signal **/
-  else if (pcre_exec (reg_sig, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_sig, lword, wlen, 0, 0, offsets, NULL) >= 0)
     col = CCZE_COLOR_SIGNAL;
   /* Host + IP (postfix) */
-  else if (pcre_exec (reg_hostip, NULL, lword, wlen, 0, 0, offsets, 99) >= 0)
+  else if (pcre2_match (reg_hostip, lword, wlen, 0, 0, offsets, NULL) >= 0)
     {
       char *host, *ip;
       size_t hostlen, iplen;
@@ -207,8 +208,10 @@ ccze_wordcolor_process_one (char *word, int slookup)
   
   free (lword);
   free (word);
-  free (post);
-  free (pre);
+  pcre2_substring_free (tmp);
+  pcre2_substring_free (post);
+  pcre2_substring_free (pre);
+  pcre2_match_data_free (offsets);
 }
 
 void
@@ -260,64 +263,67 @@ ccze_wordcolor_process (const char *msg, int wcol, int slookup)
 void
 ccze_wordcolor_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_pre = pcre_compile ("^([`'\".,!?:;(\\[{<]+)([^`'\".,!?:;(\\[{<]\\S*)$",
-			  0, &error, &errptr, NULL);
-  reg_post = pcre_compile ("^(\\S*[^`'\".,!?:;)\\]}>])([`'\".,!?:;)\\]}>]+)$",
-			   0, &error, &errptr, NULL);
-  reg_host = pcre_compile ("^(((\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})|"
-			   "(([a-z0-9-_]+\\.)+[a-z]{2,3})|(localhost)|"
-			   "(\\w*::\\w+)+)(:\\d{1,5})?)$", 0, &error,
-			   &errptr, NULL);
-  reg_hostip = pcre_compile ("^(((\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})|"
-			     "(([a-z0-9-_\\.]+)+)|(localhost)|"
-			     "(\\w*::\\w+)+)(:\\d{1,5})?)"
-			     "\\[",
-			     0, &error,  &errptr, NULL);
-  reg_mac = pcre_compile ("^([0-9a-f]{2}:){5}[0-9a-f]{2}$", 0, &error,
-			  &errptr, NULL);
-  reg_email = pcre_compile
-    ("^[a-z0-9-_=\\+]+@([a-z0-9-_\\.]+)+(\\.[a-z]{2,4})+", 0,
-     &error, &errptr, NULL);
-  reg_email2 = pcre_compile ("(\\.[a-z]{2,4})+$", 0, &error, &errptr, NULL);
-  reg_uri = pcre_compile ("^\\w{2,}:\\/\\/(\\S+\\/?)+$", 0, &error,
-			  &errptr, NULL);
-  reg_size = pcre_compile ("^\\d+(\\.\\d+)?[k|m|g|t]i?b?(ytes?)?",
-			   0, &error, &errptr, NULL);
-  reg_ver = pcre_compile ("^v?(\\d+\\.){1}((\\d|[a-z])+\\.)*(\\d|[a-z])+$",
-			  0, &error, &errptr, NULL);
-  reg_time = pcre_compile ("\\d{1,2}:\\d{1,2}(:\\d{1,2})?", 0, &error,
-			   &errptr, NULL);
-  reg_addr = pcre_compile ("^0x(\\d|[a-f])+$", 0, &error, &errptr, NULL);
-  reg_num = pcre_compile ("^[+-]?\\d+$", 0, &error, &errptr, NULL);
-  reg_sig = pcre_compile ("^sig(hup|int|quit|ill|abrt|fpe|kill|segv|pipe|"
-			  "alrm|term|usr1|usr2|chld|cont|stop|tstp|tin|tout|"
-			  "bus|poll|prof|sys|trap|urg|vtalrm|xcpu|xfsz|iot|"
-			  "emt|stkflt|io|cld|pwr|info|lost|winch|unused)", 0,
-			  &error, &errptr, NULL);
-  reg_msgid = pcre_compile
-    ("^[a-z0-9-_\\.\\$=\\+]+@([a-z0-9-_\\.]+)+(\\.?[a-z]+)+", 0, &error,
-     &errptr, NULL);
+  reg_pre = pcre2_compile ("^([`'\".,!?:;(\\[{<]+)([^`'\".,!?:;(\\[{<]\\S*)$",
+			   PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_post = pcre2_compile ("^(\\S*[^`'\".,!?:;)\\]}>])([`'\".,!?:;)\\]}>]+)$",
+			    PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_host = pcre2_compile ("^(((\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})|"
+			    "(([a-z0-9-_]+\\.)+[a-z]{2,3})|(localhost)|"
+			    "(\\w*::\\w+)+)(:\\d{1,5})?)$",
+			    PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_hostip = pcre2_compile ("^(((\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})|"
+			      "(([a-z0-9-_\\.]+)+)|(localhost)|"
+			      "(\\w*::\\w+)+)(:\\d{1,5})?)"
+			      "\\[", PCRE2_ZERO_TERMINATED,
+			      0, &error,  &errptr, NULL);
+  reg_mac = pcre2_compile ("^([0-9a-f]{2}:){5}[0-9a-f]{2}$",
+			   PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_email = pcre2_compile
+    ("^[a-z0-9-_=\\+]+@([a-z0-9-_\\.]+)+(\\.[a-z]{2,4})+",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_email2 = pcre2_compile ("(\\.[a-z]{2,4})+$", PCRE2_ZERO_TERMINATED,
+                              0, &error, &errptr, NULL);
+  reg_uri = pcre2_compile ("^\\w{2,}:\\/\\/(\\S+\\/?)+$",
+			   PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_size = pcre2_compile ("^\\d+(\\.\\d+)?[k|m|g|t]i?b?(ytes?)?",
+			    PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_ver = pcre2_compile ("^v?(\\d+\\.){1}((\\d|[a-z])+\\.)*(\\d|[a-z])+$",
+			   PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_time = pcre2_compile ("\\d{1,2}:\\d{1,2}(:\\d{1,2})?",
+			    PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_addr = pcre2_compile ("^0x(\\d|[a-f])+$", PCRE2_ZERO_TERMINATED,
+                            0, &error, &errptr, NULL);
+  reg_num = pcre2_compile ("^[+-]?\\d+$", PCRE2_ZERO_TERMINATED,
+                           0, &error, &errptr, NULL);
+  reg_sig = pcre2_compile ("^sig(hup|int|quit|ill|abrt|fpe|kill|segv|pipe|"
+			   "alrm|term|usr1|usr2|chld|cont|stop|tstp|tin|tout|"
+			   "bus|poll|prof|sys|trap|urg|vtalrm|xcpu|xfsz|iot|"
+			   "emt|stkflt|io|cld|pwr|info|lost|winch|unused)",
+			   PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
+  reg_msgid = pcre2_compile
+    ("^[a-z0-9-_\\.\\$=\\+]+@([a-z0-9-_\\.]+)+(\\.?[a-z]+)+",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 void
 ccze_wordcolor_shutdown (void)
 {
-  free (reg_pre);
-  free (reg_post);
-  free (reg_host);
-  free (reg_mac);
-  free (reg_email);
-  free (reg_email2);
-  free (reg_uri);
-  free (reg_size);
-  free (reg_ver);
-  free (reg_time);
-  free (reg_addr);
-  free (reg_num);
-  free (reg_sig);
-  free (reg_hostip);
-  free (reg_msgid);
+  pcre2_code_free (reg_pre);
+  pcre2_code_free (reg_post);
+  pcre2_code_free (reg_host);
+  pcre2_code_free (reg_mac);
+  pcre2_code_free (reg_email);
+  pcre2_code_free (reg_email2);
+  pcre2_code_free (reg_uri);
+  pcre2_code_free (reg_size);
+  pcre2_code_free (reg_ver);
+  pcre2_code_free (reg_time);
+  pcre2_code_free (reg_addr);
+  pcre2_code_free (reg_num);
+  pcre2_code_free (reg_sig);
+  pcre2_code_free (reg_hostip);
+  pcre2_code_free (reg_msgid);
 }

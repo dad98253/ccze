@@ -27,8 +27,7 @@ static void ccze_httpd_setup (void);
 static void ccze_httpd_shutdown (void);
 static int ccze_httpd_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_httpd_access, *reg_httpd_error;
-static pcre_extra *hints_httpd_access, *hints_httpd_error;
+static pcre2_code *reg_httpd_access, *reg_httpd_error;
 
 static ccze_color_t
 _ccze_httpd_error (const char *level)
@@ -45,20 +44,21 @@ _ccze_httpd_error (const char *level)
 }
 
 static char *
-ccze_httpd_access_log_process (const char *str, int *offsets, int match)
+ccze_httpd_access_log_process (pcre2_match_data *offsets)
 {
   char *host, *vhost, *user, *date, *full_action, *method, *http_code;
   char *gsize, *other;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&vhost);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&host);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&user);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&full_action);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&method);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&http_code);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&gsize);
-  pcre_get_substring (str, offsets, match, 9, (const char **)&other);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&vhost, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&host, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&user, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&full_action, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&method, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&http_code, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&gsize, &l);
+  pcre2_substring_get_bynumber (offsets, 9, (unsigned char **)&other, &l);
 
   ccze_addstr (CCZE_COLOR_HOST, vhost);
   ccze_space();
@@ -86,26 +86,29 @@ ccze_httpd_access_log_process (const char *str, int *offsets, int match)
   ccze_addstr (CCZE_COLOR_DEFAULT, other);
   ccze_newline ();
   
-  free (host);
-  free (user);
-  free (date);
-  free (method);
-  free (full_action);
-  free (http_code);
-  free (gsize);
+  pcre2_substring_free (vhost);
+  pcre2_substring_free (host);
+  pcre2_substring_free (user);
+  pcre2_substring_free (date);
+  pcre2_substring_free (method);
+  pcre2_substring_free (full_action);
+  pcre2_substring_free (http_code);
+  pcre2_substring_free (gsize);
+  pcre2_substring_free (other);
 
   return NULL;
 }
 
 static char *
-ccze_httpd_error_log_process (const char *str, int *offsets, int match)
+ccze_httpd_error_log_process (pcre2_match_data *offsets)
 {
   char *date, *level, *msg;
   ccze_color_t lcol;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&level);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&msg);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&level, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&msg, &l);
 
   ccze_addstr (CCZE_COLOR_DATE, date);
   ccze_space ();
@@ -118,9 +121,9 @@ ccze_httpd_error_log_process (const char *str, int *offsets, int match)
 
   ccze_newline ();
 
-  free (date);
-  free (level);
-  free (msg);
+  pcre2_substring_free (date);
+  pcre2_substring_free (level);
+  pcre2_substring_free (msg);
 
   return NULL;
 }
@@ -128,48 +131,48 @@ ccze_httpd_error_log_process (const char *str, int *offsets, int match)
 static void
 ccze_httpd_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_httpd_access = pcre_compile
+  reg_httpd_access = pcre2_compile
     ("^(\\S*)\\s(\\S*)?\\s?-\\s(\\S+)\\s(\\[\\d{1,2}\\/\\S*"
      "\\/\\d{4}:\\d{2}:\\d{2}:\\d{2}.{0,6}[^\\]]*\\])\\s"
      "(\"([^ \"]+)\\s*[^\"]*\")\\s(\\d{3})\\s(\\d+|-)\\s*(.*)$",
-     0, &error, &errptr, NULL);
-  hints_httpd_access = pcre_study (reg_httpd_access, 0, &error);
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 
-  reg_httpd_error = pcre_compile
+  reg_httpd_error = pcre2_compile
     ("^(\\[\\w{3}\\s\\w{3}\\s{1,2}\\d{1,2}\\s\\d{2}:\\d{2}:\\d{2}\\s"
-     "\\d{4}\\])\\s(\\[\\w*\\])\\s(.*)$", 0, &error, &errptr, NULL);
-  hints_httpd_error = pcre_study (reg_httpd_error, 0, &error);
+     "\\d{4}\\])\\s(\\[\\w*\\])\\s(.*)$",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_httpd_shutdown (void)
 {
-  free (reg_httpd_access);
-  free (hints_httpd_access);
-  free (reg_httpd_error);
-  free (hints_httpd_error);
+  pcre2_code_free (reg_httpd_access);
+  pcre2_code_free (reg_httpd_error);
 }
 
 static int
 ccze_httpd_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
 
-  if ((match = pcre_exec (reg_httpd_access, hints_httpd_access,
-			  str, length, 0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_httpd_access, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_httpd_access_log_process (str, offsets, match);
+      *rest = ccze_httpd_access_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
-  if ((match = pcre_exec (reg_httpd_error, hints_httpd_error,
-			  str, length, 0, 0, offsets, 99)) >= 0)
+  if (pcre2_match (reg_httpd_error, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_httpd_error_log_process (str, offsets, match);
+      *rest = ccze_httpd_error_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
 
   return 0;
 }

@@ -734,6 +734,9 @@ ccze_main (void)
 
       if (ccze_config.mode == CCZE_MODE_CURSES)
 	refresh ();
+
+      free (subject);
+      subject = NULL;
     }
 
   free (subject);

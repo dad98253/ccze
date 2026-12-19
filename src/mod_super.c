@@ -26,19 +26,19 @@ static void ccze_super_setup (void);
 static void ccze_super_shutdown (void);
 static int ccze_super_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_super;
-static pcre_extra *hints_super;
+static pcre2_code *reg_super;
 
 static char *
-ccze_super_process (const char *str, int *offsets, int match)
+ccze_super_process (pcre2_match_data *offsets)
 {
   char *email, *date, *space, *suptag, *other;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&email);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&space);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&suptag);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&other);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&email, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&space, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&suptag, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&other, &l);
 
   ccze_addstr (CCZE_COLOR_EMAIL, email);
   ccze_space ();
@@ -51,6 +51,12 @@ ccze_super_process (const char *str, int *offsets, int match)
   ccze_addstr (CCZE_COLOR_PIDB, ")");
 
   ccze_newline ();
+
+  pcre2_substring_free (email);
+  pcre2_substring_free (date);
+  pcre2_substring_free (space);
+  pcre2_substring_free (suptag);
+  pcre2_substring_free (other);
   
   return NULL;
 }
@@ -58,33 +64,35 @@ ccze_super_process (const char *str, int *offsets, int match)
 static void
 ccze_super_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_super = pcre_compile
+  reg_super = pcre2_compile
     ("^(\\S+)\\s(\\w+\\s+\\w+\\s+\\d+\\s+\\d+:\\d+:\\d+\\s+\\d+)"
-     "(\\s+)(\\S+)\\s\\(([^\\)]+)\\)", 0, &error, &errptr, NULL);
-  hints_super = pcre_study (reg_super, 0, &error);
+     "(\\s+)(\\S+)\\s\\(([^\\)]+)\\)", PCRE2_ZERO_TERMINATED,
+     0, &error, &errptr, NULL);
 }
 
 static void
 ccze_super_shutdown (void)
 {
-  free (reg_super);
-  free (hints_super);
+  pcre2_code_free (reg_super);
 }
 
 static int
 ccze_super_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_super, hints_super, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_super, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_super_process (str, offsets, match);
+      *rest = ccze_super_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

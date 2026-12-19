@@ -27,18 +27,19 @@ static void ccze_fetchmail_setup (void);
 static void ccze_fetchmail_shutdown (void);
 static int ccze_fetchmail_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_fetchmail;
+static pcre2_code *reg_fetchmail;
 
 static char *
-ccze_fetchmail_process (const char *str, int *offsets, int match)
+ccze_fetchmail_process (pcre2_match_data *offsets)
 {
-  char *start, *addy, *current, *full, *rest;
+  char *start, *addy, *current, *full, *rest, *ret;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&start);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&addy);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&current);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&full);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&rest);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&start, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&addy, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&current, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&full, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&rest, &l);
 
   ccze_addstr (CCZE_COLOR_DEFAULT, start);
   ccze_space ();
@@ -51,45 +52,51 @@ ccze_fetchmail_process (const char *str, int *offsets, int match)
   ccze_addstr (CCZE_COLOR_NUMBERS, full);
   ccze_space ();
   
-  free (start);
-  free (addy);
-  free (current);
-  free (full);
+  ret = strdup (rest);
+  pcre2_substring_free (start);
+  pcre2_substring_free (addy);
+  pcre2_substring_free (current);
+  pcre2_substring_free (full);
+  pcre2_substring_free (rest);
   
-  return rest;
+  return ret;
 }
 
 static void
 ccze_fetchmail_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_fetchmail = pcre_compile
-    ("(reading message) ([^@]*@[^:]*):([0-9]*) of ([0-9]*) (.*)", 0,
-     &error, &errptr, NULL);
+  reg_fetchmail = pcre2_compile
+    ("(reading message) ([^@]*@[^:]*):([0-9]*) of ([0-9]*) (.*)",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_fetchmail_shutdown (void)
 {
-  free (reg_fetchmail);
+  pcre2_code_free (reg_fetchmail);
 }
 
 static int
 ccze_fetchmail_handle (const char *str, size_t length, char **rest)
 {
-  int offsets[99], match;
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_fetchmail, NULL, str, length, 0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_fetchmail, str, length, 0, 0, offsets, NULL) >= 0)
     {
       if (rest)
-	*rest = ccze_fetchmail_process (str, offsets, match);
+	*rest = ccze_fetchmail_process (offsets);
       else
-	ccze_fetchmail_process (str, offsets, match);
+	ccze_fetchmail_process (offsets);
       
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

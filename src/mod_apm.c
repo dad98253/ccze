@@ -27,21 +27,22 @@ static void ccze_apm_setup (void);
 static void ccze_apm_shutdown (void);
 static int ccze_apm_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_apm;
+static pcre2_code *reg_apm;
 
 static char *
-ccze_apm_process (const char *str, int *offsets, int match)
+ccze_apm_process (pcre2_match_data *offsets)
 {
   char *battery, *charge, *rate, *stuff1, *elapsed, *remain;
-  char *stuff2;
+  char *stuff2, *ret;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&battery);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&charge);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&rate);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&stuff1);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&elapsed);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&remain);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&stuff2);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&battery, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&charge, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&rate, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&stuff1, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&elapsed, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&remain, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&stuff2, &l);
         
   ccze_addstr (CCZE_COLOR_DEFAULT, "Battery:");
   ccze_space ();
@@ -62,48 +63,54 @@ ccze_apm_process (const char *str, int *offsets, int match)
   ccze_addstr (CCZE_COLOR_DATE, remain);
   ccze_space ();
 
-  free (battery);
-  free (charge);
-  free (rate);
-  free (stuff1);
-  free (elapsed);
-  free (remain);
+  ret = strdup (stuff2);
+  pcre2_substring_free (battery);
+  pcre2_substring_free (charge);
+  pcre2_substring_free (rate);
+  pcre2_substring_free (stuff1);
+  pcre2_substring_free (elapsed);
+  pcre2_substring_free (remain);
+  pcre2_substring_free (stuff2);
   
-  return stuff2;
+  return ret;
 }
 
 static void
 ccze_apm_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_apm = pcre_compile
+  reg_apm = pcre2_compile
     ("Battery: (-?\\d*)%, ((.*)charging) \\((-?\\d*)% ([^ ]*) "
-     "(\\d*:\\d*:\\d*)\\), (\\d*:\\d*:\\d*) (.*)", 0, &error, &errptr, NULL);
+     "(\\d*:\\d*:\\d*)\\), (\\d*:\\d*:\\d*) (.*)", PCRE2_ZERO_TERMINATED,
+     0, &error, &errptr, NULL);
 }
 
 static void
 ccze_apm_shutdown (void)
 {
-  free (reg_apm);
+  pcre2_code_free (reg_apm);
 }
 
 static int
 ccze_apm_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_apm, NULL, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_apm, str, length, 0, 0, offsets, NULL) >= 0)
     {
       if (rest)
-	*rest = ccze_apm_process (str, offsets, match);
+	*rest = ccze_apm_process (offsets);
       else
-	ccze_apm_process (str, offsets, match);
+	ccze_apm_process (offsets);
       
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
     
   return 0;
 }

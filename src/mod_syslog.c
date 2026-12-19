@@ -29,26 +29,30 @@ static void ccze_syslog_setup (void);
 static void ccze_syslog_shutdown (void);
 static int ccze_syslog_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_syslog;
-static pcre_extra *hints_syslog;
+static pcre2_code *reg_syslog;
 
 static char *
-ccze_syslog_process (const char *str, int *offsets, int match)
+ccze_syslog_process (pcre2_match_data *offsets)
 {
   char *date = NULL, *host = NULL, *send = NULL, *process = NULL;
   char *msg = NULL, *pid = NULL, *tmp = NULL, *toret;
+  int use_free = 0;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&host);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&send);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&host, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&send, &l);
   
   if ((strstr (send, "last message repeated") && strstr (send, "times")) ||
       (strstr (send, "-- MARK --")))
-    msg = strdup (send);
+    {
+      msg = strdup (send);
+      use_free = 1;
+    }
   else
     {
-      pcre_get_substring (str, offsets, match, 4, (const char **)&process);
-      pcre_get_substring (str, offsets, match, 5, (const char **)&msg);
+      pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&process, &l);
+      pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&msg, &l);
     }
       
   if (process)
@@ -60,8 +64,8 @@ ccze_syslog_process (const char *str, int *offsets, int match)
 
 	  pid = strndup (&t[1], (size_t)(t2 - t - 1));
 	  tmp = strndup (process, (size_t)(t - process));
-	  free (process);
-	  process = tmp;
+	  pcre2_substring_free (process);
+	  process = strdup (tmp);
 	}
     }
 
@@ -87,12 +91,17 @@ ccze_syslog_process (const char *str, int *offsets, int match)
   else
     toret = strdup (send);
 
-  free (date);
-  free (host);
-  free (send);
-  free (process);
-  free (msg);
+  pcre2_substring_free (date);
+  pcre2_substring_free (host);
+  pcre2_substring_free (send);
+  /* free (process); */
   free (pid);
+  free (tmp);
+
+  if (use_free)
+    free (msg);
+  else
+    pcre2_substring_free (msg);
 
   return toret;
 }
@@ -100,33 +109,34 @@ ccze_syslog_process (const char *str, int *offsets, int match)
 static void
 ccze_syslog_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_syslog = pcre_compile ("^(\\S*\\s{1,2}\\d{1,2}\\s\\d\\d:\\d\\d:\\d\\d)"
-			     "\\s(\\S+)\\s+((\\S+:?)\\s(.*))$", 0, &error,
-			     &errptr, NULL);
-  hints_syslog = pcre_study (reg_syslog, 0, &error);
+  reg_syslog = pcre2_compile ("^(\\S*\\s{1,2}\\d{1,2}\\s\\d\\d:\\d\\d:\\d\\d)"
+                              "\\s(\\S+)\\s+((\\S+:?)\\s(.*))$",
+                              PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_syslog_shutdown (void)
 {
-  free (reg_syslog);
-  free (hints_syslog);
+  pcre2_code_free (reg_syslog);
 }
 
 static int
 ccze_syslog_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_syslog, hints_syslog, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_syslog, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_syslog_process (str, offsets, match);
+      *rest = ccze_syslog_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

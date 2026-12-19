@@ -29,56 +29,59 @@ static void ccze_php_setup (void);
 static void ccze_php_shutdown (void);
 static int ccze_php_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_php;
-static pcre_extra *hints_php;
+static pcre2_code *reg_php;
 
 static char *
-ccze_php_process (const char *str, int *offsets, int match)
+ccze_php_process (pcre2_match_data *offsets)
 {
-  char *date = NULL, *rest = NULL;
+  char *date = NULL, *rest = NULL, *ret;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&rest);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&rest, &l);
   
   ccze_addstr (CCZE_COLOR_DATE, date);
   ccze_space ();
   ccze_addstr (CCZE_COLOR_KEYWORD, "PHP");
   ccze_space ();
 
-  free (date);
+  ret = strdup (rest);
+  pcre2_substring_free (date);
+  pcre2_substring_free (rest);
 
-  return rest;
+  return ret;
 }
 
 static void
 ccze_php_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_php = pcre_compile ("^(\\[\\d+-...-\\d+ \\d+:\\d+:\\d+\\]) PHP (.*)$",
-			  0, &error, &errptr, NULL);
-  hints_php = pcre_study (reg_php, 0, &error);
+  reg_php = pcre2_compile ("^(\\[\\d+-...-\\d+ \\d+:\\d+:\\d+\\]) PHP (.*)$",
+                           PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_php_shutdown (void)
 {
-  free (reg_php);
-  free (hints_php);
+  pcre2_code_free (reg_php);
 }
 
 static int
 ccze_php_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_php, hints_php, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_php, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_php_process (str, offsets, match);
+      *rest = ccze_php_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

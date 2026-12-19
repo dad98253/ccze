@@ -29,7 +29,7 @@ static void ccze_ulogd_setup (void);
 static void ccze_ulogd_shutdown (void);
 static int ccze_ulogd_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_ulogd;
+static pcre2_code *reg_ulogd;
 
 static char *
 ccze_ulogd_process (const char *msg)
@@ -64,34 +64,38 @@ ccze_ulogd_process (const char *msg)
 static void
 ccze_ulogd_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_ulogd = pcre_compile
-    ("(IN|OUT|MAC|TTL|SRC|TOS|PREC|SPT)=", 0, &error,
+  reg_ulogd = pcre2_compile
+    ("(IN|OUT|MAC|TTL|SRC|TOS|PREC|SPT)=", PCRE2_ZERO_TERMINATED, 0, &error,
      &errptr, NULL);
 }
 
 static void
 ccze_ulogd_shutdown (void)
 {
-  free (reg_ulogd);
+  pcre2_code_free (reg_ulogd);
 }
 
 static int
 ccze_ulogd_handle (const char *str, size_t length, char **rest)
 {
-  int offsets[10];
+  pcre2_match_data *offsets;
   
-  if (pcre_exec (reg_ulogd, NULL, str, length, 0, 0, offsets, 2) >= 0)
+  offsets = pcre2_match_data_create (10, NULL);
+  if (pcre2_match (reg_ulogd, str, length, 0, 0, offsets, NULL) >= 0)
     {
       if (rest)
 	*rest = ccze_ulogd_process (str);
       else
 	ccze_ulogd_process (str);
       
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

@@ -29,7 +29,7 @@ static void ccze_postfix_setup (void);
 static void ccze_postfix_shutdown (void);
 static int ccze_postfix_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_postfix;
+static pcre2_code *reg_postfix;
 
 static int
 _ccze_postfix_process_one (const char *s)
@@ -53,14 +53,15 @@ _ccze_postfix_process_one (const char *s)
 }
 
 static char *
-ccze_postfix_process (const char *str, int *offsets, int match)
+ccze_postfix_process (pcre2_match_data *offsets)
 {
   char *spoolid, *s, *rest, *tmp;
   int r;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&spoolid);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&s);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&rest);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&spoolid, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&s, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&rest, &l);
 
   ccze_addstr (CCZE_COLOR_UNIQN, spoolid);
   ccze_addstr (CCZE_COLOR_DEFAULT, ": ");
@@ -77,6 +78,10 @@ ccze_postfix_process (const char *str, int *offsets, int match)
       if (tmp)
 	ccze_addstr (CCZE_COLOR_DEFAULT, ",");
     } while (!r && (tmp != NULL));
+
+  pcre2_substring_free (spoolid);
+  pcre2_substring_free (s);
+  pcre2_substring_free (rest);
   
   return NULL;
 }
@@ -84,35 +89,38 @@ ccze_postfix_process (const char *str, int *offsets, int match)
 static void
 ccze_postfix_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_postfix = pcre_compile
+  reg_postfix = pcre2_compile
     ("^([\\dA-F]+): ((client|to|message-id|uid|resent-message-id|from)(=.*))",
-     0, &error, &errptr, NULL);
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_postfix_shutdown (void)
 {
-  free (reg_postfix);
+  pcre2_code_free (reg_postfix);
 }
 
 static int
 ccze_postfix_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_postfix, NULL, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_postfix, str, length, 0, 0, offsets, NULL) >= 0)
     {
       if (rest)
-	*rest = ccze_postfix_process (str, offsets, match);
+	*rest = ccze_postfix_process (offsets);
       else
-	ccze_postfix_process (str, offsets, match);
+	ccze_postfix_process (offsets);
       
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
     
   return 0;
 }

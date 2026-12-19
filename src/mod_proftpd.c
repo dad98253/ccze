@@ -27,22 +27,22 @@ static void ccze_proftpd_setup (void);
 static void ccze_proftpd_shutdown (void);
 static int ccze_proftpd_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_proftpd_access, *reg_proftpd_auth;
-static pcre_extra *hints_proftpd_access, *hints_proftpd_auth;
+static pcre2_code *reg_proftpd_access, *reg_proftpd_auth;
 
 static char *
-ccze_proftpd_access_log_process (const char *str, int *offsets, int match)
+ccze_proftpd_access_log_process (pcre2_match_data *offsets)
 {
   char *host, *user, *auser, *date, *command, *file, *ftpcode, *size;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&host);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&user);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&auser);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&command);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&file);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&ftpcode);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&size);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&host, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&user, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&auser, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&command, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&file, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&ftpcode, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&size, &l);
 
   ccze_addstr (CCZE_COLOR_HOST, host);
   ccze_space ();
@@ -69,30 +69,31 @@ ccze_proftpd_access_log_process (const char *str, int *offsets, int match)
   
   ccze_newline ();
 
-  free (size);
-  free (ftpcode);
-  free (file);
-  free (command);
-  free (date);
-  free (auser);
-  free (user);
-  free (host);
+  pcre2_substring_free (size);
+  pcre2_substring_free (ftpcode);
+  pcre2_substring_free (file);
+  pcre2_substring_free (command);
+  pcre2_substring_free (date);
+  pcre2_substring_free (auser);
+  pcre2_substring_free (user);
+  pcre2_substring_free (host);
 
   return NULL;
 }
 
 static char *
-ccze_proftpd_auth_log_process (const char *str, int *offsets, int match)
+ccze_proftpd_auth_log_process (pcre2_match_data *offsets)
 {
   char *servhost, *pid, *remhost, *date, *cmd, *value, *ftpcode;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&servhost);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&pid);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&remhost);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&cmd);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&value);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&ftpcode);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&servhost, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&pid, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&remhost, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&cmd, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&value, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&ftpcode, &l);
 
   ccze_addstr (CCZE_COLOR_HOST, servhost);
   ccze_space ();
@@ -118,13 +119,13 @@ ccze_proftpd_auth_log_process (const char *str, int *offsets, int match)
   
   ccze_newline ();
     
-  free (ftpcode);
-  free (value);
-  free (cmd);
-  free (date);
-  free (remhost);
-  free (pid);
-  free (servhost);
+  pcre2_substring_free (ftpcode);
+  pcre2_substring_free (value);
+  pcre2_substring_free (cmd);
+  pcre2_substring_free (date);
+  pcre2_substring_free (remhost);
+  pcre2_substring_free (pid);
+  pcre2_substring_free (servhost);
 
   return NULL;
 }
@@ -132,48 +133,49 @@ ccze_proftpd_auth_log_process (const char *str, int *offsets, int match)
 static void
 ccze_proftpd_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_proftpd_access = pcre_compile
+  reg_proftpd_access = pcre2_compile
     ("^(\\d+\\.\\d+\\.\\d+\\.\\d+) (\\S+) (\\S+) "
      "\\[(\\d{2}/.{3}/\\d{4}:\\d{2}:\\d{2}:\\d{2} [\\-\\+]\\d{4})\\] "
-     "\"([A-Z]+) ([^\"]+)\" (\\d{3}) (-|\\d+)", 0, &error, &errptr, NULL);
-  hints_proftpd_access = pcre_study (reg_proftpd_access, 0, &error);
+     "\"([A-Z]+) ([^\"]+)\" (\\d{3}) (-|\\d+)", PCRE2_ZERO_TERMINATED,
+     0, &error, &errptr, NULL);
 
-  reg_proftpd_auth = pcre_compile
+  reg_proftpd_auth = pcre2_compile
     ("^(\\S+) ftp server \\[(\\d+)\\] (\\d+\\.\\d+\\.\\d+\\.\\d+) "
      "\\[(\\d{2}/.{3}/\\d{4}:\\d{2}:\\d{2}:\\d{2} [\\-\\+]\\d{4})\\] "
-     "\"([A-Z]+) ([^\"]+)\" (\\d{3})", 0, &error, &errptr, NULL);
-  hints_proftpd_auth = pcre_study (reg_proftpd_auth, 0, &error);
+     "\"([A-Z]+) ([^\"]+)\" (\\d{3})", PCRE2_ZERO_TERMINATED,
+     0, &error, &errptr, NULL);
 }
 
 static void
 ccze_proftpd_shutdown (void)
 {
-  free (reg_proftpd_auth);
-  free (hints_proftpd_auth);
-  free (reg_proftpd_access);
-  free (hints_proftpd_access);
+  pcre2_code_free (reg_proftpd_auth);
+  pcre2_code_free (reg_proftpd_access);
 }
 
 static int
 ccze_proftpd_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
 
-  if ((match = pcre_exec (reg_proftpd_access, hints_proftpd_access,
-			  str, length, 0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_proftpd_access, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_proftpd_access_log_process (str, offsets, match);
+      *rest = ccze_proftpd_access_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
-  if ((match = pcre_exec (reg_proftpd_auth, hints_proftpd_auth,
-			  str, length, 0, 0, offsets, 99)) >= 0)
+  if (pcre2_match (reg_proftpd_auth, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_proftpd_auth_log_process (str, offsets, match);
+      *rest = ccze_proftpd_auth_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
 
   return 0;
 }

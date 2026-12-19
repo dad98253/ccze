@@ -20,25 +20,26 @@
  */
 
 #include <ccze.h>
+#include <string.h>
 #include <stdlib.h>
 
 static void ccze_vsftpd_setup (void);
 static void ccze_vsftpd_shutdown (void);
 static int ccze_vsftpd_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_vsftpd;
-static pcre_extra *hints_vsftpd;
+static pcre2_code *reg_vsftpd;
 
 static char *
-ccze_vsftpd_log_process (const char *str, int *offsets, int match)
+ccze_vsftpd_log_process (pcre2_match_data *offsets)
 {
-  char *date, *sspace, *pid, *user, *other;
+  char *date, *sspace, *pid, *user, *other, *ret;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&sspace);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&pid);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&user);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&other);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&sspace, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&pid, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&user, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&other, &l);
   
   ccze_addstr (CCZE_COLOR_DATE, date);
   ccze_addstr (CCZE_COLOR_DEFAULT, sspace);
@@ -57,45 +58,48 @@ ccze_vsftpd_log_process (const char *str, int *offsets, int match)
       ccze_space ();
     }
 
-  free (date);
-  free (sspace);
-  free (pid);
-  free (user);
+  ret = strdup (other);
+  pcre2_substring_free (date);
+  pcre2_substring_free (sspace);
+  pcre2_substring_free (pid);
+  pcre2_substring_free (user);
+  pcre2_substring_free (other);
   
-  return other;
+  return ret;
 }
 
 static void
 ccze_vsftpd_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_vsftpd = pcre_compile
+  reg_vsftpd = pcre2_compile
     ("^(\\S+\\s+\\S+\\s+\\d{1,2}\\s+\\d{1,2}:\\d{1,2}:\\d{1,2}\\s+\\d+)"
-     "(\\s+)\\[pid (\\d+)\\]\\s+(\\[(\\S+)\\])?\\s*(.*)$", 0, &error,
-     &errptr, NULL);
-  hints_vsftpd = pcre_study (reg_vsftpd, 0, &error);
+     "(\\s+)\\[pid (\\d+)\\]\\s+(\\[(\\S+)\\])?\\s*(.*)$",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_vsftpd_shutdown (void)
 {
-  free (reg_vsftpd);
-  free (hints_vsftpd);
+  pcre2_code_free (reg_vsftpd);
 }
 
 static int
 ccze_vsftpd_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_vsftpd, hints_vsftpd, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_vsftpd, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_vsftpd_log_process (str, offsets, match);
+      *rest = ccze_vsftpd_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

@@ -27,8 +27,7 @@ static void ccze_squid_setup (void);
 static void ccze_squid_shutdown (void);
 static int ccze_squid_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_squid_access, *reg_squid_store, *reg_squid_cache;
-static pcre_extra *hints_squid_access, *hints_squid_store, *hints_squid_cache;
+static pcre2_code *reg_squid_access, *reg_squid_store, *reg_squid_cache;
 
 static ccze_color_t
 _ccze_proxy_action (const char *action)
@@ -82,24 +81,25 @@ _ccze_proxy_tag (const char *tag)
 }
 
 static char *
-ccze_squid_access_log_process (const char *str, int *offsets, int match)
+ccze_squid_access_log_process (pcre2_match_data *offsets)
 {
   char *date, *espace, *elaps, *host, *action, *httpc, *gsize;
   char *method, *uri, *ident, *hierar, *fhost, *ctype;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&espace);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&elaps);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&host);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&action);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&httpc);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&gsize);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&method);
-  pcre_get_substring (str, offsets, match, 9, (const char **)&uri);
-  pcre_get_substring (str, offsets, match, 10, (const char **)&ident);
-  pcre_get_substring (str, offsets, match, 11, (const char **)&hierar);
-  pcre_get_substring (str, offsets, match, 12, (const char **)&fhost);
-  pcre_get_substring (str, offsets, match, 13, (const char **)&ctype);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&espace, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&elaps, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&host, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&action, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&httpc, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&gsize, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&method, &l);
+  pcre2_substring_get_bynumber (offsets, 9, (unsigned char **)&uri, &l);
+  pcre2_substring_get_bynumber (offsets, 10, (unsigned char **)&ident, &l);
+  pcre2_substring_get_bynumber (offsets, 11, (unsigned char **)&hierar, &l);
+  pcre2_substring_get_bynumber (offsets, 12, (unsigned char **)&fhost, &l);
+  pcre2_substring_get_bynumber (offsets, 13, (unsigned char **)&ctype, &l);
 
   ccze_print_date (date);
   ccze_addstr (CCZE_COLOR_DEFAULT, espace);
@@ -135,63 +135,67 @@ ccze_squid_access_log_process (const char *str, int *offsets, int match)
 
   ccze_newline ();
 
-  free (date);
-  free (espace);
-  free (elaps);
-  free (host);
-  free (action);
-  free (httpc);
-  free (gsize);
-  free (method);
-  free (uri);
-  free (ident);
-  free (hierar);
-  free (fhost);
-  free (ctype);
+  pcre2_substring_free (date);
+  pcre2_substring_free (espace);
+  pcre2_substring_free (elaps);
+  pcre2_substring_free (host);
+  pcre2_substring_free (action);
+  pcre2_substring_free (httpc);
+  pcre2_substring_free (gsize);
+  pcre2_substring_free (method);
+  pcre2_substring_free (uri);
+  pcre2_substring_free (ident);
+  pcre2_substring_free (hierar);
+  pcre2_substring_free (fhost);
+  pcre2_substring_free (ctype);
   
   return NULL;
 }
 
 static char *
-ccze_squid_cache_log_process (const char *str, int *offsets, int match)
+ccze_squid_cache_log_process (pcre2_match_data *offsets)
 {
-  char *date, *other;
+  char *date, *other, *ret;
+  size_t l;
 
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&other);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&other, &l);
 
   ccze_addstr (CCZE_COLOR_DATE, date);
   ccze_space();
 
-  free (date);
-  return other;
+  ret = strdup (other);
+  pcre2_substring_free (date);
+  pcre2_substring_free (other);
+  return ret;
 }
 
 static char *
-ccze_squid_store_log_process (const char *str, int *offsets, int match)
+ccze_squid_store_log_process (pcre2_match_data *offsets)
 {
   char *date, *tag, *swapnum, *swapname, *swapsum, *space1, *hcode;
   char *hdate, *lmdate, *expire, *ctype, *size, *read, *method;
   char *uri, *space2, *space3, *space4;
+  size_t l;
     
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&tag);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&swapnum);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&swapname);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&swapsum);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&space1);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&hcode);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&space2);
-  pcre_get_substring (str, offsets, match, 9, (const char **)&hdate);
-  pcre_get_substring (str, offsets, match, 10, (const char **)&space3);
-  pcre_get_substring (str, offsets, match, 11, (const char **)&lmdate);
-  pcre_get_substring (str, offsets, match, 12, (const char **)&space4);
-  pcre_get_substring (str, offsets, match, 13, (const char **)&expire);
-  pcre_get_substring (str, offsets, match, 14, (const char **)&ctype);
-  pcre_get_substring (str, offsets, match, 15, (const char **)&size);
-  pcre_get_substring (str, offsets, match, 16, (const char **)&read);
-  pcre_get_substring (str, offsets, match, 17, (const char **)&method);
-  pcre_get_substring (str, offsets, match, 18, (const char **)&uri);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&tag, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&swapnum, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&swapname, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&swapsum, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&space1, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&hcode, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&space2, &l);
+  pcre2_substring_get_bynumber (offsets, 9, (unsigned char **)&hdate, &l);
+  pcre2_substring_get_bynumber (offsets, 10, (unsigned char **)&space3, &l);
+  pcre2_substring_get_bynumber (offsets, 11, (unsigned char **)&lmdate, &l);
+  pcre2_substring_get_bynumber (offsets, 12, (unsigned char **)&space4, &l);
+  pcre2_substring_get_bynumber (offsets, 13, (unsigned char **)&expire, &l);
+  pcre2_substring_get_bynumber (offsets, 14, (unsigned char **)&ctype, &l);
+  pcre2_substring_get_bynumber (offsets, 15, (unsigned char **)&size, &l);
+  pcre2_substring_get_bynumber (offsets, 16, (unsigned char **)&read, &l);
+  pcre2_substring_get_bynumber (offsets, 17, (unsigned char **)&method, &l);
+  pcre2_substring_get_bynumber (offsets, 18, (unsigned char **)&uri, &l);
 
   ccze_print_date (date);
   ccze_space();
@@ -223,24 +227,24 @@ ccze_squid_store_log_process (const char *str, int *offsets, int match)
 
   ccze_newline ();
 
-  free (date);
-  free (tag);
-  free (swapnum);
-  free (swapname);
-  free (swapsum);
-  free (space1);
-  free (hcode);
-  free (hdate);
-  free (lmdate);
-  free (expire);
-  free (ctype);
-  free (size);
-  free (read);
-  free (method);
-  free (uri);
-  free (space2);
-  free (space3);
-  free (space4);
+  pcre2_substring_free (date);
+  pcre2_substring_free (tag);
+  pcre2_substring_free (swapnum);
+  pcre2_substring_free (swapname);
+  pcre2_substring_free (swapsum);
+  pcre2_substring_free (space1);
+  pcre2_substring_free (hcode);
+  pcre2_substring_free (hdate);
+  pcre2_substring_free (lmdate);
+  pcre2_substring_free (expire);
+  pcre2_substring_free (ctype);
+  pcre2_substring_free (size);
+  pcre2_substring_free (read);
+  pcre2_substring_free (method);
+  pcre2_substring_free (uri);
+  pcre2_substring_free (space2);
+  pcre2_substring_free (space3);
+  pcre2_substring_free (space4);
   
   return NULL;
 }
@@ -248,64 +252,61 @@ ccze_squid_store_log_process (const char *str, int *offsets, int match)
 static void
 ccze_squid_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_squid_access = pcre_compile
+  reg_squid_access = pcre2_compile
     ("^(\\d{9,10}\\.\\d{3})(\\s+)(\\d+)\\s(\\S+)\\s(\\w+)\\/(\\d{3})"
      "\\s(\\d+)\\s(\\w+)\\s(\\S+)\\s(\\S+)\\s(\\w+)\\/([\\d\\.]+|-)\\s(.*)",
-     0, &error, &errptr, NULL);
-  hints_squid_access = pcre_study (reg_squid_access, 0, &error);
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 
-  reg_squid_cache = pcre_compile
-    ("^(\\d{4}\\/\\d{2}\\/\\d{2}\\s(\\d{2}:){2}\\d{2}\\|)\\s(.*)$", 0,
-     &error, &errptr, NULL);
-  hints_squid_cache = pcre_study (reg_squid_cache, 0, &error);
+  reg_squid_cache = pcre2_compile
+    ("^(\\d{4}\\/\\d{2}\\/\\d{2}\\s(\\d{2}:){2}\\d{2}\\|)\\s(.*)$",
+     PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 
-  reg_squid_store = pcre_compile
+  reg_squid_store = pcre2_compile
     ("^([\\d\\.]+)\\s(\\w+)\\s(\\-?[\\dA-F]+)\\s+(\\S+)\\s([\\dA-F]+)"
      "(\\s+)(\\d{3}|\\?)(\\s+)(\\-?[\\d\\?]+)(\\s+)(\\-?[\\d\\?]+)(\\s+)"
      "(\\-?[\\d\\?]+)\\s(\\S+)\\s(\\-?[\\d|\\?]+)\\/(\\-?[\\d|\\?]+)\\s"
-     "(\\S+)\\s(.*)", 0, &error, &errptr, NULL);
-  hints_squid_store = pcre_study (reg_squid_store, 0, &error);
+     "(\\S+)\\s(.*)", PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_squid_shutdown (void)
 {
-  free (reg_squid_access);
-  free (hints_squid_access);
-  free (reg_squid_cache);
-  free (hints_squid_cache);
-  free (reg_squid_store);
-  free (hints_squid_store);
+  pcre2_code_free (reg_squid_access);
+  pcre2_code_free (reg_squid_cache);
+  pcre2_code_free (reg_squid_store);
 }
 
 static int
 ccze_squid_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
 
-  if ((match = pcre_exec (reg_squid_access, hints_squid_access, str,
-			  length, 0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_squid_access, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_squid_access_log_process (str, offsets, match);
+      *rest = ccze_squid_access_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
   
-  if ((match = pcre_exec (reg_squid_store, hints_squid_store, str,
-			  length, 0, 0, offsets, 99)) >= 0)
+  if (pcre2_match (reg_squid_store, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_squid_store_log_process (str, offsets, match);
+      *rest = ccze_squid_store_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
   
-  if ((match = pcre_exec (reg_squid_cache, hints_squid_cache, str,
-			  length, 0, 0, offsets, 99)) >= 0)
+  if (pcre2_match (reg_squid_cache, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_squid_cache_log_process (str, offsets, match);
+      *rest = ccze_squid_cache_log_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
 
   return 0;
 }

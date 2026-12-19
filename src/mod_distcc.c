@@ -29,17 +29,17 @@ static void ccze_distcc_setup (void);
 static void ccze_distcc_shutdown (void);
 static int ccze_distcc_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_distcc;
-static pcre_extra *hints_distcc;
+static pcre2_code *reg_distcc;
 
 static char *
-ccze_distcc_process (const char *str, int *offsets, int match)
+ccze_distcc_process (pcre2_match_data *offsets)
 {
-  char *pid, *func, *rest;
+  char *pid, *func, *rest, *ret;
+  size_t l;
     
-  pcre_get_substring (str, offsets, match, 1, (const char **)&pid);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&func);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&rest);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&pid, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&func, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&rest, &l);
   
   ccze_addstr (CCZE_COLOR_PROC, "distccd");
   ccze_addstr (CCZE_COLOR_PIDB, "[");
@@ -53,41 +53,44 @@ ccze_distcc_process (const char *str, int *offsets, int match)
       ccze_space ();
     }
 
-  free (pid);
-  free (func);
+  ret = strdup (rest);
+  pcre2_substring_free (pid);
+  pcre2_substring_free (func);
+  pcre2_substring_free (rest);
   
-  return rest;
+  return ret;
 }
 
 static void
 ccze_distcc_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_distcc = pcre_compile ("^distccd\\[(\\d+)\\] (\\([^\\)]+\\))? ?(.*)",
-			     0, &error, &errptr, NULL);
-  hints_distcc = pcre_study (reg_distcc, 0, &error);
+  reg_distcc = pcre2_compile ("^distccd\\[(\\d+)\\] (\\([^\\)]+\\))? ?(.*)",
+                              PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 }
 
 static void
 ccze_distcc_shutdown (void)
 {
-  free (reg_distcc);
-  free (hints_distcc);
+  pcre2_code_free (reg_distcc);
 }
 
 static int
 ccze_distcc_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
   
-  if ((match = pcre_exec (reg_distcc, hints_distcc, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_distcc, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_distcc_process (str, offsets, match);
+      *rest = ccze_distcc_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }

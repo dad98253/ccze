@@ -29,20 +29,20 @@ static void ccze_icecast_setup (void);
 static void ccze_icecast_shutdown (void);
 static int ccze_icecast_handle (const char *str, size_t length, char **rest);
 
-static pcre *reg_icecast, *reg_icecast_usage;
-static pcre_extra *hints_icecast, *hints_icecast_usage;
+static pcre2_code *reg_icecast, *reg_icecast_usage;
 
 static char *
-ccze_icecast_process (const char *str, int *offsets, int match)
+ccze_icecast_process (pcre2_match_data *offsets)
 {
   char *date = NULL, *admin = NULL, *threadno = NULL, *thread = NULL;
-  char *rest = NULL;
+  char *rest = NULL, *ret;
+  size_t l;
   
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 2, (const char **)&admin);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&threadno);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&thread);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&rest);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 2, (unsigned char **)&admin, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&threadno, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&thread, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&rest, &l);
   
   ccze_addstr (CCZE_COLOR_DATE, date);
   ccze_space ();
@@ -65,29 +65,32 @@ ccze_icecast_process (const char *str, int *offsets, int match)
     }
   ccze_space ();
 
-  free (date);
-  free (admin);
-  free (threadno);
-  free (thread);
+  ret = strdup (rest);
+  pcre2_substring_free (date);
+  pcre2_substring_free (admin);
+  pcre2_substring_free (threadno);
+  pcre2_substring_free (thread);
+  pcre2_substring_free (rest);
   
-  return rest;
+  return ret;
 }
 
 static char *
-ccze_icecast_usage_process (const char *str, int *offsets, int match)
+ccze_icecast_usage_process (pcre2_match_data *offsets)
 {
   char *date, *threadno, *thread, *date2, *bw, *src;
   char *unit, *clients, *admins;
+  size_t l;
     
-  pcre_get_substring (str, offsets, match, 1, (const char **)&date);
-  pcre_get_substring (str, offsets, match, 3, (const char **)&threadno);
-  pcre_get_substring (str, offsets, match, 4, (const char **)&thread);
-  pcre_get_substring (str, offsets, match, 5, (const char **)&date2);
-  pcre_get_substring (str, offsets, match, 6, (const char **)&bw);
-  pcre_get_substring (str, offsets, match, 7, (const char **)&unit);
-  pcre_get_substring (str, offsets, match, 8, (const char **)&src);
-  pcre_get_substring (str, offsets, match, 9, (const char **)&clients);
-  pcre_get_substring (str, offsets, match, 10, (const char **)&admins);
+  pcre2_substring_get_bynumber (offsets, 1, (unsigned char **)&date, &l);
+  pcre2_substring_get_bynumber (offsets, 3, (unsigned char **)&threadno, &l);
+  pcre2_substring_get_bynumber (offsets, 4, (unsigned char **)&thread, &l);
+  pcre2_substring_get_bynumber (offsets, 5, (unsigned char **)&date2, &l);
+  pcre2_substring_get_bynumber (offsets, 6, (unsigned char **)&bw, &l);
+  pcre2_substring_get_bynumber (offsets, 7, (unsigned char **)&unit, &l);
+  pcre2_substring_get_bynumber (offsets, 8, (unsigned char **)&src, &l);
+  pcre2_substring_get_bynumber (offsets, 9, (unsigned char **)&clients, &l);
+  pcre2_substring_get_bynumber (offsets, 10, (unsigned char **)&admins, &l);
   
   
   ccze_addstr (CCZE_COLOR_DATE, date);
@@ -121,15 +124,15 @@ ccze_icecast_usage_process (const char *str, int *offsets, int match)
 
   ccze_newline ();
   
-  free (date);
-  free (threadno);
-  free (thread);
-  free (date2);
-  free (bw);
-  free (unit);
-  free (src);
-  free (clients);
-  free (admins);
+  pcre2_substring_free (date);
+  pcre2_substring_free (threadno);
+  pcre2_substring_free (thread);
+  pcre2_substring_free (date2);
+  pcre2_substring_free (bw);
+  pcre2_substring_free (unit);
+  pcre2_substring_free (src);
+  pcre2_substring_free (clients);
+  pcre2_substring_free (admins);
   
   return NULL;
 }
@@ -137,51 +140,51 @@ ccze_icecast_usage_process (const char *str, int *offsets, int match)
 static void
 ccze_icecast_setup (void)
 {
-  const char *error;
-  int errptr;
+  int error;
+  size_t errptr;
 
-  reg_icecast = pcre_compile ("^(\\[\\d+/.../\\d+:\\d+:\\d+:\\d+\\]) "
-			      "(Admin)? *(\\[(\\d+)?:?([^\\]]*)\\]) (.*)$",
-			  0, &error, &errptr, NULL);
-  hints_icecast = pcre_study (reg_icecast, 0, &error);
+  reg_icecast = pcre2_compile ("^(\\[\\d+/.../\\d+:\\d+:\\d+:\\d+\\]) "
+                               "(Admin)? *(\\[(\\d+)?:?([^\\]]*)\\]) (.*)$",
+                               PCRE2_ZERO_TERMINATED, 0, &error, &errptr, NULL);
 
-  reg_icecast_usage = pcre_compile ("^(\\[\\d+/.../\\d+:\\d+:\\d+:\\d+\\]) "
-				    "(\\[(\\d+):([^\\]]*)\\]) "
-				    "(\\[\\d+/.../\\d+:\\d+:\\d+:\\d+\\]) "
-				    "Bandwidth:([\\d\\.]+)([^ ]*) "
-				    "Sources:(\\d+) "
-				    "Clients:(\\d+) Admins:(\\d+)",
-				    0, &error, &errptr, NULL);
-  hints_icecast_usage = pcre_study (reg_icecast_usage, 0, &error);
+  reg_icecast_usage = pcre2_compile ("^(\\[\\d+/.../\\d+:\\d+:\\d+:\\d+\\]) "
+                                     "(\\[(\\d+):([^\\]]*)\\]) "
+                                     "(\\[\\d+/.../\\d+:\\d+:\\d+:\\d+\\]) "
+                                     "Bandwidth:([\\d\\.]+)([^ ]*) "
+                                     "Sources:(\\d+) "
+                                     "Clients:(\\d+) Admins:(\\d+)",
+                                     PCRE2_ZERO_TERMINATED, 0,
+                                     &error, &errptr, NULL);
 }
 
 static void
 ccze_icecast_shutdown (void)
 {
-  free (reg_icecast);
-  free (hints_icecast);
-  free (reg_icecast_usage);
-  free (hints_icecast_usage);
+  pcre2_code_free (reg_icecast);
+  pcre2_code_free (reg_icecast_usage);
 }
 
 static int
 ccze_icecast_handle (const char *str, size_t length, char **rest)
 {
-  int match, offsets[99];
+  pcre2_match_data *offsets;
 
-  if ((match = pcre_exec (reg_icecast_usage, hints_icecast_usage,
-			  str, length, 0, 0, offsets, 99)) >= 0)
+  offsets = pcre2_match_data_create (99, NULL);
+  if (pcre2_match (reg_icecast_usage, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_icecast_usage_process (str, offsets, match);
+      *rest = ccze_icecast_usage_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
   
-  if ((match = pcre_exec (reg_icecast, hints_icecast, str, length,
-			  0, 0, offsets, 99)) >= 0)
+  if (pcre2_match (reg_icecast, str, length, 0, 0, offsets, NULL) >= 0)
     {
-      *rest = ccze_icecast_process (str, offsets, match);
+      *rest = ccze_icecast_process (offsets);
+      pcre2_match_data_free (offsets);
       return 1;
     }
+
+  pcre2_match_data_free (offsets);
   
   return 0;
 }
